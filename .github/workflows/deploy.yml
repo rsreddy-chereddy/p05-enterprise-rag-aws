@@ -1,0 +1,70 @@
+# Tests -> build -> push to ECR -> deploy to App Runner.
+name: p05-enterprise-rag
+on:
+  # push:
+  #   branches: [main]   # enable after setting the repo variables/secrets
+  workflow_dispatch:
+permissions:
+  id-token: write
+  contents: read
+env:
+  APP: p05-enterprise-rag
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.11"}
+      - run: pip install -e "libs/aicommon[openai]" -r requirements.txt
+      - run: cd . && PYTHONPATH=. pytest -q tests
+
+  deploy:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Build and push
+        id: img
+        run: |
+          IMAGE=${{ steps.ecr.outputs.registry }}/$APP:${{ github.sha }}
+          docker build -f Dockerfile -t $IMAGE .
+          docker push $IMAGE
+          echo "image=$IMAGE" >> $GITHUB_OUTPUT
+      - name: Deploy to App Runner
+        uses: awslabs/amazon-app-runner-deploy@main
+        with:
+          service: ${{ env.APP }}
+          image: ${{ steps.img.outputs.image }}
+          access-role-arn: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/${{ env.APP }}-access
+          instance-role-arn: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/${{ env.APP }}-instance
+          region: ${{ vars.AWS_REGION }}
+          cpu: 1
+          memory: 2
+          port: 8080
+          wait-for-service-stability-seconds: 600
+          copy-env-vars: |
+            LLM_PROVIDER
+            LLM_MODEL
+            QDRANT_URL
+            S3_BUCKET
+            AWS_REGION
+          copy-secret-env-vars: |
+            OPENAI_API_KEY
+            QDRANT_API_KEY
+            API_KEYS
+        env:
+          LLM_PROVIDER: openai
+          LLM_MODEL: gpt-4o-mini
+          QDRANT_URL: ${{ vars.QDRANT_URL }}
+          S3_BUCKET: ${{ vars.S3_BUCKET }}
+          AWS_REGION: ${{ vars.AWS_REGION }}
+          OPENAI_API_KEY: arn:aws:secretsmanager:${{ vars.AWS_REGION }}:${{ vars.AWS_ACCOUNT_ID }}:secret:p05-enterprise-rag/openai-api-key
+          QDRANT_API_KEY: arn:aws:secretsmanager:${{ vars.AWS_REGION }}:${{ vars.AWS_ACCOUNT_ID }}:secret:p05-enterprise-rag/qdrant-api-key
+          API_KEYS: arn:aws:secretsmanager:${{ vars.AWS_REGION }}:${{ vars.AWS_ACCOUNT_ID }}:secret:p05-enterprise-rag/api-keys
