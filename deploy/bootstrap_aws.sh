@@ -6,7 +6,7 @@ REGION=${AWS_REGION:-ap-south-1}
 ACCOUNT=$(aws sts get-caller-identity --query Account --output text)
 APP=p05-enterprise-rag
 BUCKET=${S3_BUCKET:-$APP-docs-$ACCOUNT}
-GITHUB_REPO=${GITHUB_REPO:?owner/repo for the OIDC trust, e.g. raja/genai-e2e-projects}
+GITHUB_REPO=${GITHUB_REPO:?owner/repo for the OIDC trust, e.g. rsreddy-chereddy/p05-enterprise-rag-aws}
 
 aws ecr describe-repositories --repository-names $APP --region $REGION >/dev/null 2>&1 || \
   aws ecr create-repository --repository-name $APP --image-scanning-configuration scanOnPush=true --region $REGION
